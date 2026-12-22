@@ -2,17 +2,19 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { run, type RunResult } from "./process";
+import { verifyProvenance, type VerifySignature } from "./provenance";
 
 const RELEASES_API = "https://api.github.com/repos/Elyspio/llm-usage-monitor/releases";
 const RELEASES_URL = `${RELEASES_API}?per_page=100`;
 const CHECKSUMS_ASSET = "SHA256SUMS";
+const ATTESTATION_ASSET = "attestation.sigstore.json";
 const TAG_PREFIX = "collector-v";
 /** The server releases (`v*`) share the repository: pages are read until one holds a collector release. */
 const MAX_RELEASE_PAGES = 10;
 
 type GithubRelease = { tag_name: string; draft: boolean; prerelease: boolean; assets: { name: string; browser_download_url: string }[] };
 
-export type CollectorRelease = { version: string; tag: string; assetUrl: string | undefined; checksumsUrl: string | undefined };
+export type CollectorRelease = { version: string; tag: string; assetUrl: string | undefined; checksumsUrl: string | undefined; attestationUrl: string | undefined };
 
 /**
  * `llm-usage-win-x64.exe`, `llm-usage-linux-x64` or `llm-usage-linux-arm64`, as built by `vp pack -F exe`; undefined on
@@ -74,6 +76,7 @@ function toCollectorRelease(release: GithubRelease, platform: NodeJS.Platform = 
 		tag: release.tag_name,
 		assetUrl: url(assetName(platform, arch)),
 		checksumsUrl: url(CHECKSUMS_ASSET),
+		attestationUrl: url(ATTESTATION_ASSET),
 	};
 }
 
@@ -92,19 +95,23 @@ export function pickLatestRelease(releases: GithubRelease[], platform: NodeJS.Pl
 type InstallReleaseOptions = {
 	fetchUrl?: (url: string) => Promise<Response>;
 	verify?: (file: string) => Promise<void>;
+	verifySignature?: VerifySignature;
 };
 
-/** Downloads the executable of <release> over <target>, once its checksum is verified and it has run. On failure <target> is left untouched. */
+/** Downloads the executable of <release> over <target>, once its checksum and its provenance are verified and it has run. On failure <target> is left untouched. */
 export async function installRelease(release: CollectorRelease, target: string, options: InstallReleaseOptions = {}): Promise<void> {
-	const { fetchUrl = download, verify = (file) => verifyExecutable(file, release.version) } = options;
+	const { fetchUrl = download, verify = (file) => verifyExecutable(file, release.version), verifySignature } = options;
 	const name = assetName() ?? `llm-usage-${process.platform}-${process.arch}`;
 	if (!release.assetUrl) throw new Error(`${release.tag} has no ${name} asset`);
 	if (!release.checksumsUrl) throw new Error(`${release.tag} has no ${CHECKSUMS_ASSET}`);
+	if (!release.attestationUrl) throw new Error(`${release.tag} has no ${ATTESTATION_ASSET}`);
 
 	const content = new Uint8Array(await (await fetchOk(fetchUrl, release.assetUrl, release.tag)).arrayBuffer());
 	const expected = findChecksum(await (await fetchOk(fetchUrl, release.checksumsUrl, release.tag)).text(), name);
 	if (!expected) throw new Error(`${CHECKSUMS_ASSET} of ${release.tag} has no ${name}`);
 	if (createHash("sha256").update(content).digest("hex") !== expected) throw new Error(`Checksum mismatch for ${name} of ${release.tag}`);
+	const attestation = await (await fetchOk(fetchUrl, release.attestationUrl, release.tag)).text();
+	await verifyProvenance(content, name, release.tag, attestation, verifySignature);
 
 	await fs.promises.mkdir(path.dirname(target), { recursive: true });
 	const temporary = `${target}.new`;

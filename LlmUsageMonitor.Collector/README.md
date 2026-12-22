@@ -17,7 +17,7 @@ llm-usage login                 # once: open the printed URL and enter the code 
 llm-usage status
 ```
 
-With Node ≥ 26, npx does the same without a manual download: `npx @elyspio/llm-usage-collector install` downloads the executable of the same version from its GitHub release, checks it against `SHA256SUMS`, runs it, then schedules it. The schedule does not depend on Node. macOS has no executable: `install` refuses there, `sync` still works through npx.
+With Node ≥ 26, npx does the same without a manual download: `npx @elyspio/llm-usage-collector install` downloads the executable of the same version from its GitHub release, checks it against `SHA256SUMS` and its attestation, runs it, then schedules it. The schedule does not depend on Node. macOS has no executable: `install` refuses there, `sync` still works through npx.
 
 On Windows, `install` copies the executable to `%LOCALAPPDATA%\Programs\llm-usage\llm-usage.exe` and creates the scheduled task `LLM Usage Collector`. The task runs it through `conhost --headless`, so no window flashes. On Linux, `install` creates a `systemd --user` timer, or a crontab line when systemd is not available. To keep a user timer running on a server without an open session, run `loginctl enable-linger $USER`.
 
@@ -31,6 +31,8 @@ The Linux binary needs `libatomic1` (`apt install libatomic1`), like the officia
 | `config`, `config set <key> <value>`, `config unset <key>` | `apiBaseUrl`, `machineName` (hostname when empty), `issuer`, `clientId`                 |
 | `install` / `uninstall [--purge]`                          | Stable copy + schedule / both removed (`--purge`: the data folder too)                  |
 | `update [--check]`                                         | Replaces the installed executable with the latest release                               |
+
+`update` and the `install` of npx only accept an executable signed, through [Sigstore](https://www.sigstore.dev), by the release workflow of this repository for the tag of that version: they need access to `tuf-repo-cdn.sigstore.dev`. For a manual download: `gh attestation verify <file> --repo Elyspio/llm-usage-monitor`. The versions before 0.5.0 have no attestation and check `SHA256SUMS` only.
 
 The defaults target `https://monitor.llm.elyspio.fr` and the Keycloak client `i-llm-usage-collector` of `https://auth.elyspio.fr/realms/internal`. The signed-in account needs the `llm-usage-monitor:admin` client role; the API lets the tokens of this client upload the usage and nothing else. The tokens are only sent over `https` (`http` for this machine only).
 
@@ -74,4 +76,4 @@ pnpm build       # dist/: library + bin (npm)
 pnpm build:exe   # build/: llm-usage-win-x64.exe, llm-usage-linux-x64, llm-usage-linux-arm64 (run it from PowerShell on Windows: the Git Bash tar cannot extract the Node archive)
 ```
 
-Release: bump `version` in `package.json`, commit, then push the tag `collector-v<version>`. The release workflow (`.github/workflows/release.yml`) checks that the tag matches `package.json`, checks, tests and builds, then publishes the npm package (trusted publishing, with provenance) and the GitHub release `collector-v<version>` with the three executables and their `SHA256SUMS`. A version with a suffix (`0.3.0-rc.1`) is published as a prerelease, under the npm tag `next`.
+Release: bump `version` in `package.json`, commit, then push the tag `collector-v<version>`. The release workflow (`.github/workflows/release.yml`) checks that the tag matches `package.json`, checks, tests and builds, then publishes the npm package (trusted publishing, with provenance) and the GitHub release `collector-v<version>` with the three executables, their `SHA256SUMS` and their attestation (`attestation.sigstore.json`). A version with a suffix (`0.3.0-rc.1`) is published as a prerelease, under the npm tag `next`.
