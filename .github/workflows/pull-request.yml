@@ -1,0 +1,100 @@
+# Checks of every pull request: build, format/lint/types and known vulnerabilities (Trivy).
+# Actions and the Trivy image are pinned by commit or digest: a tag can be moved.
+name: Pull request
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  back:
+    name: Back · build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Build LlmUsageMonitor.slnx
+        run: dotnet build LlmUsageMonitor.slnx --configuration Release
+
+  front:
+    name: Front · lint, types and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: LlmUsageMonitor.Front/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: LlmUsageMonitor.Front/pnpm-lock.yaml
+      - name: Install
+        working-directory: LlmUsageMonitor.Front
+        run: pnpm install --frozen-lockfile
+      # Without --fix: an issue fails the job instead of being rewritten.
+      - name: Format, lint and types
+        working-directory: LlmUsageMonitor.Front
+        run: pnpm exec vp check
+      - name: Build
+        working-directory: LlmUsageMonitor.Front
+        run: pnpm build
+
+  collector:
+    name: Collector · lint, types and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: LlmUsageMonitor.Collector/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: LlmUsageMonitor.Collector/pnpm-lock.yaml
+      - name: Install
+        working-directory: LlmUsageMonitor.Collector
+        run: pnpm install --frozen-lockfile
+      # Without --fix: an issue fails the job instead of being rewritten.
+      - name: Format, lint and types
+        working-directory: LlmUsageMonitor.Collector
+        run: pnpm exec vp check
+      - name: Build
+        working-directory: LlmUsageMonitor.Collector
+        run: pnpm build
+
+  cve:
+    name: CVE · Trivy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      # Trivy reads the resolved NuGet graph, transitive packages included, from these generated lock files.
+      - name: Resolve the NuGet packages
+        run: |
+          dotnet restore LlmUsageMonitor.slnx -p:RestorePackagesWithLockFile=true
+      - name: Scan the dependencies
+        run: >
+          docker run --rm --volume "$PWD:/src:ro" ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          fs --scanners vuln --include-dev-deps --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          --db-repository mirror.gcr.io/aquasec/trivy-db:2 --db-repository ghcr.io/aquasecurity/trivy-db:2
+          --skip-dirs '**/node_modules' --skip-version-check --no-progress /src
