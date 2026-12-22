@@ -73,9 +73,9 @@ builder.Services.AddAuthorizationBuilder()
 var app = builder.Build();
 
 app.UseForwardedHeaders();
+app.UseSecurityHeaders();
 // Unhandled errors become a 500 ProblemDetails; the business errors are Result values mapped by the controllers (ToActionResult).
 app.UseExceptionHandler();
-app.UseContentSecurityPolicy();
 
 // "/" serves index.html; the other client routes go through the SPA fallback (ProductionHosting.MapSpa).
 // Static files are served before the authorization: the published SPA and its assets are public.

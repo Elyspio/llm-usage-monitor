@@ -11,7 +11,7 @@ public sealed record CliResult(int ExitCode, string StandardOutput, string Stand
 
 /// <summary>
 ///     Runs a CLI command with stdin closed (immediate EOF), a timeout and a kill of the whole process tree. Each run is logged:
-///     command, duration, exit code or kill, and the start of stderr.
+///     command, duration, exit code or kill, and the start of stderr. The CLI does not inherit the secrets of the service.
 /// </summary>
 public static partial class CliProcess
 {
@@ -84,6 +84,7 @@ public static partial class CliProcess
 			StandardErrorEncoding = Encoding.UTF8
 		};
 		foreach (var argument in arguments) info.ArgumentList.Add(argument);
+		foreach (var variable in info.Environment.Keys.Where(IsServiceSecret).ToList()) info.Environment.Remove(variable);
 
 		try
 		{
@@ -94,6 +95,16 @@ public static partial class CliProcess
 			logger.LogWarning("{Command} could not start: {Error}", Describe(executable, arguments), exception.Message);
 			throw new ProviderException(ProviderErrorCode.CliUnavailable, $"Cannot start {executable}. {unavailableHint}", exception);
 		}
+	}
+
+	/// <summary>
+	///     The variables of the service that a CLI, and the MCP servers it starts, never needs: the configuration keys
+	///     (<c>ConnectionStrings__MongoDB</c>), the database, the GitHub tokens read by the Copilot adapter and whatever is named
+	///     like a secret or a token. The variables of the CLIs themselves are kept.
+	/// </summary>
+	public static bool IsServiceSecret(string variable)
+	{
+		return ServiceSecretPattern().IsMatch(variable) && !CliVariablePattern().IsMatch(variable);
 	}
 
 	/// <summary>The command as logged: the executable name and the arguments.</summary>
@@ -151,6 +162,13 @@ public static partial class CliProcess
 			return "unknown version";
 		}
 	}
+
+	[GeneratedRegex("__|PASSWORD|PASSWD|SECRET|CONNSTR_|CONNECTION_?STRING|_TOKEN$|^MONGO(DB)?_|^LLM_USAGE_MONITOR_|^OTEL_EXPORTER_OTLP_(.+_)?HEADERS$",
+		RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex ServiceSecretPattern();
+
+	[GeneratedRegex("^(CLAUDE|ANTHROPIC|CODEX|OPENAI)_", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+	private static partial Regex CliVariablePattern();
 
 	[GeneratedRegex(@"unknown option|unexpected argument|unrecognized (option|argument|subcommand)|unknown argument|invalid option", RegexOptions.IgnoreCase)]
 	private static partial Regex UnsupportedOptionPattern();

@@ -32,7 +32,7 @@ The Linux binary needs `libatomic1` (`apt install libatomic1`), like the officia
 | `install` / `uninstall [--purge]`                          | Stable copy + schedule / both removed (`--purge`: the data folder too)                  |
 | `update [--check]`                                         | Replaces the installed executable with the latest release                               |
 
-The defaults target `https://monitor.llm.elyspio.fr` and the Keycloak client `i-llm-usage-collector` of `https://auth.elyspio.fr/realms/internal`. The signed-in account needs the `llm-usage-monitor:admin` client role.
+The defaults target `https://monitor.llm.elyspio.fr` and the Keycloak client `i-llm-usage-collector` of `https://auth.elyspio.fr/realms/internal`. The signed-in account needs the `llm-usage-monitor:admin` client role; the API lets the tokens of this client upload the usage and nothing else. The tokens are only sent over `https` (`http` for this machine only).
 
 ## Data folder
 

@@ -4,7 +4,7 @@
 # is cross-published, nothing runs under emulation.
 
 FROM --platform=$BUILDPLATFORM node:26-bookworm-slim AS front
-RUN npm install --global pnpm@12.5.1
+RUN npm install --global pnpm@12.30.1
 WORKDIR /src/LlmUsageMonitor.Front
 COPY LlmUsageMonitor.Front/package.json LlmUsageMonitor.Front/pnpm-lock.yaml LlmUsageMonitor.Front/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile

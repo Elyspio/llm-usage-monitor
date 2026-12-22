@@ -2,10 +2,14 @@ allowBuilds:
     esbuild: false
     msw: false
 catalog:
-    vite: npm:@voidzero-dev/vite-plus-core@1.1.0
-    vite-plus: 1.1.0
+    vite: npm:@voidzero-dev/vite-plus-core@8.4.4001
+    vite-plus: 1.11.1
 overrides:
     vite@*: "catalog:"
+    # @hey-api/openapi-ts 0.99.0 (latest) pins vulnerable versions: GHSA advisories fixed in these ones. Drop with its next release.
+    cross-spawn@7: ^7.1.1
+    js-yaml@4: ^4.3.2
+    semver@7: ^7.8.6
 # vp resolves oxfmt / oxlint from the project first: without these links, Node would walk up to the repository root
 # and pick the versions of the root TypeScript tooling instead of the ones bundled with vite-plus.
 publicHoistPattern:

@@ -10,7 +10,6 @@ using Microsoft.AspNetCore.Mvc;
 namespace LlmUsageMonitor.Controllers;
 
 [ApiController]
-[Authorize(Policy = AdminPolicy.Name)]
 [Route("api/token-usage")]
 public sealed class TokenUsageController(ITokenUsageService tokenUsage) : ControllerBase
 {
@@ -19,6 +18,7 @@ public sealed class TokenUsageController(ITokenUsageService tokenUsage) : Contro
 	///     <c>90d</c>) or since the first upload (<c>all</c>), by day of <paramref name="timeZone" />, for every workstation or one.
 	/// </summary>
 	[HttpGet(Name = "GetTokenUsage")]
+	[Authorize(Policy = AdminPolicy.Name)]
 	[ProducesResponseType<TokenUsageReport>(StatusCodes.Status200OK)]
 	[ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 	public async Task<ActionResult<TokenUsageReport>> Get([FromQuery] string range, [FromQuery] string? machineId, [FromQuery] string? timeZone, CancellationToken cancellationToken)
@@ -41,6 +41,7 @@ public sealed class TokenUsageController(ITokenUsageService tokenUsage) : Contro
 	///     Stores the hourly totals of a workstation; each bucket replaces the stored one, so a repeated upload changes nothing.
 	/// </summary>
 	[HttpPost(Name = "UploadTokenUsage")]
+	[Authorize(Policy = AdminPolicy.UploadName)]
 	[ProducesResponseType<TokenUsageUploadResult>(StatusCodes.Status200OK)]
 	[ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
 	public async Task<ActionResult<TokenUsageUploadResult>> Upload(TokenUsageUpload upload, CancellationToken cancellationToken)

@@ -27,8 +27,14 @@ describe("config", () => {
 		expect(await loadConfig(dataDir)).toEqual({ config: DEFAULT_CONFIG, overrides: {} });
 	});
 
-	it("refuses a URL setting that is not a URL", async () => {
-		await expect(setConfigValue(dataDir, "apiBaseUrl", "monitor.local")).rejects.toThrow("apiBaseUrl must be an http(s) URL");
+	it.each(["monitor.local", "http://monitor.local", "http://localhost.monitor.local", "ftp://localhost"])("refuses to send the tokens to %s", async (url) => {
+		await expect(setConfigValue(dataDir, "apiBaseUrl", url)).rejects.toThrow("apiBaseUrl must be an https URL");
+		await expect(setConfigValue(dataDir, "issuer", url)).rejects.toThrow("issuer must be an https URL");
+	});
+
+	it.each(["https://monitor.local", "http://localhost:5000", "http://127.0.0.1:5000", "http://[::1]:5000"])("accepts %s", async (url) => {
+		await setConfigValue(dataDir, "apiBaseUrl", url);
+		expect((await loadConfig(dataDir)).config.apiBaseUrl).toBe(url);
 	});
 
 	it("ignores unknown keys of the file", async () => {

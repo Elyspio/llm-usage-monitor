@@ -30,7 +30,7 @@ export function mockApi(...handlers: RequestHandler[]) {
 	const server = setupServer(...handlers, ...defaultHandlers);
 	beforeAll(() => {
 		client.setConfig({ baseUrl: apiUrl });
-		server.listen({ onUnhandledRequest: "error" });
+		server.listen({ onUnhandledFrame: "error" });
 	});
 	afterEach(() => server.resetHandlers());
 	afterAll(() => server.close());

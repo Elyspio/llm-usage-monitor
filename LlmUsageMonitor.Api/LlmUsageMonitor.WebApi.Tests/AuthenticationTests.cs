@@ -13,13 +13,11 @@ public sealed class AuthenticationTests(ApiFactory factory) : IClassFixture<ApiF
 {
 	private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-	[Theory]
-	[InlineData(ApiFactory.ClientId)]
-	[InlineData("i-llm-usage-collector")]
-	[InlineData("i-elytools")]
-	public async Task A_token_of_an_authorized_client_is_accepted(string authorizedParty)
+	/// <summary>The other accepted clients only upload: see <see cref="UploadOnlyClientTests" />.</summary>
+	[Fact]
+	public async Task A_token_of_the_application_is_accepted()
 	{
-		var token = ApiFactory.CreateToken([ApiFactory.AdminRole], descriptor => descriptor.Claims["azp"] = authorizedParty);
+		var token = ApiFactory.CreateToken([ApiFactory.AdminRole], descriptor => descriptor.Claims["azp"] = ApiFactory.ClientId);
 
 		var response = await Get(token);
 
