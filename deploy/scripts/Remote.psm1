@@ -6,4 +6,12 @@ function Invoke-Remote([string]$Target, [string]$Script, [string]$Failure = "rem
 	if ($LASTEXITCODE -ne 0) { throw $Failure }
 }
 
-Export-ModuleMember -Function Invoke-Remote
+# The SSH target of this workstation, kept out of the public repository.
+function Get-DefaultTarget {
+	$file = Join-Path (Split-Path -Parent $PSScriptRoot) "target.local"
+	$target = if (Test-Path $file) { "$(Get-Content $file -TotalCount 1)".Trim() }
+	if (-not $target) { throw "No target: pass -Target root@<host>, or write it in $file." }
+	return $target
+}
+
+Export-ModuleMember -Function Invoke-Remote, Get-DefaultTarget

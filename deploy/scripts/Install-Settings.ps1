@@ -2,7 +2,7 @@
 .SYNOPSIS
 	Installs a local settings file on the host, for the first deployment or after a configuration change.
 .EXAMPLE
-	./deploy/scripts/Install-Settings.ps1 -Target root@ely-llm-wake-up.elylan -Path deploy/config/appsettings.Production.json
+	./deploy/scripts/Install-Settings.ps1 -Target root@<host> -Path deploy/config/appsettings.Production.json
 #>
 param(
 	[Parameter(Mandatory)]

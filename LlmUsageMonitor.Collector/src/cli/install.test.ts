@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { systemdUnits, windowsTaskXml, withCronLine, withoutCronLine } from "./install";
+import { identityPattern } from "./provenance";
 import { assetName, compareVersions, findLatestRelease, findRelease, installRelease, pickLatestRelease, verifyExecutable } from "./update";
 
 describe("schedules", () => {
@@ -68,6 +69,7 @@ describe("updates", () => {
 			tag: "collector-v0.10.0",
 			assetUrl: "https://x/collector-v0.10.0/linux",
 			checksumsUrl: undefined,
+			attestationUrl: undefined,
 		});
 		expect(pickLatestRelease(releases, "linux", "arm64")?.assetUrl).toBe("https://x/collector-v0.10.0/linux-arm64");
 		expect(pickLatestRelease(releases, "win32", "x64")?.assetUrl).toBe("https://x/collector-v0.10.0/win");
@@ -125,10 +127,23 @@ describe("updates", () => {
 
 describe("installRelease", () => {
 	const name = assetName() ?? "llm-usage-linux-x64";
-	const release = { version: "0.3.0", tag: "collector-v0.3.0", assetUrl: "https://x/asset", checksumsUrl: "https://x/sums" };
+	const release = { version: "0.3.0", tag: "collector-v0.3.0", assetUrl: "https://x/asset", checksumsUrl: "https://x/sums", attestationUrl: "https://x/attestation" };
 	const content = "new executable";
 	const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
-	const responses = (asset: string, sums: string) => async (url: string) => new Response(url === release.assetUrl ? asset : sums);
+	const attestation = (value: string, subject = name) => {
+		const statement = {
+			subject: [
+				{ name: "other", digest: { sha256: "0".repeat(64) } },
+				{ name: subject, digest: { sha256: sha256(value) } },
+			],
+		};
+		return JSON.stringify({ dsseEnvelope: { payloadType: "application/vnd.in-toto+json", payload: Buffer.from(JSON.stringify(statement)).toString("base64") } });
+	};
+	const responses =
+		(asset: string, sums: string, attested = attestation(content)) =>
+		async (url: string) =>
+			new Response(url === release.assetUrl ? asset : url === release.attestationUrl ? attested : sums);
+	const verifySignature = async () => undefined;
 
 	let dir: string;
 	let target: string;
@@ -154,6 +169,7 @@ describe("installRelease", () => {
 			verify: async (file) => {
 				verified.push(await fs.promises.readFile(file, "utf8"));
 			},
+			verifySignature,
 		});
 
 		expect(verified).toEqual([content]);
@@ -164,13 +180,13 @@ describe("installRelease", () => {
 	it("creates the folder of a first install", async () => {
 		const first = path.join(dir, "a", "b", "llm-usage");
 
-		await installRelease(release, first, { fetchUrl: responses(content, `${sha256(content)} *${name}\n`), verify: async () => undefined });
+		await installRelease(release, first, { fetchUrl: responses(content, `${sha256(content)} *${name}\n`), verify: async () => undefined, verifySignature });
 
 		expect(await fs.promises.readFile(first, "utf8")).toBe(content);
 	});
 
 	it("keeps the installed executable when the checksum differs", async () => {
-		const run = installRelease(release, target, { fetchUrl: responses("tampered", `${sha256(content)}  ${name}\n`), verify: async () => undefined });
+		const run = installRelease(release, target, { fetchUrl: responses("tampered", `${sha256(content)}  ${name}\n`), verify: async () => undefined, verifySignature });
 
 		await expect(run).rejects.toThrow(`Checksum mismatch for ${name}`);
 		expect(await fs.promises.readFile(target, "utf8")).toBe("old executable");
@@ -178,10 +194,52 @@ describe("installRelease", () => {
 	});
 
 	it("refuses an asset missing from the checksums, or a release without checksums", async () => {
-		const options = { fetchUrl: responses(content, `${sha256(content)}  other\n`), verify: async () => undefined };
+		const options = { fetchUrl: responses(content, `${sha256(content)}  other\n`), verify: async () => undefined, verifySignature };
 
 		await expect(installRelease(release, target, options)).rejects.toThrow(`SHA256SUMS of collector-v0.3.0 has no ${name}`);
 		await expect(installRelease({ ...release, checksumsUrl: undefined }, target, options)).rejects.toThrow("collector-v0.3.0 has no SHA256SUMS");
+	});
+
+	it("refuses a release whose assets and checksums were replaced together", async () => {
+		const sums = `${sha256("tampered")}  ${name}\n`;
+		const install = (attested: string) => installRelease(release, target, { fetchUrl: responses("tampered", sums, attested), verify: async () => undefined, verifySignature });
+
+		await expect(install(attestation(content))).rejects.toThrow(`The attestation of collector-v0.3.0 does not cover this ${name}`);
+		await expect(install(attestation("tampered", "other-asset"))).rejects.toThrow(`does not cover this ${name}`);
+		await expect(install("{}")).rejects.toThrow(`does not cover this ${name}`);
+		await expect(install("<html>")).rejects.toThrow("The attestation of collector-v0.3.0 is not readable");
+		expect(await fs.promises.readFile(target, "utf8")).toBe("old executable");
+		expect(await leftovers()).toEqual([]);
+	});
+
+	it("refuses a release without attestation, or signed by another identity", async () => {
+		const fetchUrl = responses(content, `${sha256(content)}  ${name}\n`);
+		const identities: string[] = [];
+		const run = installRelease(release, target, {
+			fetchUrl,
+			verify: async () => undefined,
+			verifySignature: async (_bundle, identity, issuer) => {
+				identities.push(identity, issuer);
+				throw new Error("certificate identity error");
+			},
+		});
+
+		await expect(run).rejects.toThrow("The attestation of collector-v0.3.0 is not valid: certificate identity error");
+		expect(identities).toEqual([identityPattern("collector-v0.3.0"), "https://token.actions.githubusercontent.com"]);
+		await expect(installRelease({ ...release, attestationUrl: undefined }, target, { fetchUrl, verifySignature })).rejects.toThrow(
+			"collector-v0.3.0 has no attestation.sigstore.json"
+		);
+		expect(await fs.promises.readFile(target, "utf8")).toBe("old executable");
+	});
+
+	it("accepts the release workflow of the tag only", () => {
+		const workflow = "https://github.com/Elyspio/llm-usage-monitor/.github/workflows/release.yml@refs/tags/";
+		const pattern = new RegExp(identityPattern("collector-v0.3.0"));
+
+		expect(pattern.test(`${workflow}collector-v0.3.0`)).toBe(true);
+		expect(pattern.test(`${workflow}collector-v0.3.0-rc.1`)).toBe(false);
+		expect(pattern.test(`${workflow}collector-v0x3.0`)).toBe(false);
+		expect(pattern.test(`https://evil.example/?${workflow}collector-v0.3.0`)).toBe(false);
 	});
 
 	it("keeps the installed executable when the new one does not run", async () => {
@@ -190,6 +248,7 @@ describe("installRelease", () => {
 			verify: async () => {
 				throw new Error("does not run");
 			},
+			verifySignature,
 		});
 
 		await expect(run).rejects.toThrow("does not run");

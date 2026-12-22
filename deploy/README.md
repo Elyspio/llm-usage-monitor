@@ -1,8 +1,10 @@
 # Déploiement sur le LXC
 
-Cible : `ely-llm-wake-up.elylan` (Debian 13, CT 106), service systemd, derrière HAProxy qui termine le TLS de `https://monitor.llm.elyspio.fr` et transmet en HTTP sur le port 5000. Décisions : « Topologie de déploiement sur le LXC » (#14).
+Cible : un LXC Debian 13, service systemd, derrière HAProxy qui termine le TLS de `https://monitor.llm.elyspio.fr` et transmet en HTTP sur le port 5000. Décisions : « Topologie de déploiement sur le LXC » (#14).
 
 **Mise en service faite le 17 septembre 2026** : le service tourne, le cron est désactivé. La section « Mise en service » ci-dessous reste la procédure de référence pour reconstruire le LXC ; au quotidien, seule « Mises à jour » sert.
+
+**Adresses.** Le dépôt est public : les noms d'hôtes et adresses du réseau interne n'y figurent pas. Ce document écrit `<hôte>`, `<ip-hôte>` et `<ip-haproxy>` ; `deploy.ps1` et `update-clis.ps1` lisent la cible SSH dans `deploy/target.local` (une ligne, `root@<hôte>`, ignorée par git), sauf si `-Target` est donné ; les étapes `scripts/Install-*.ps1` lancées seules demandent toujours `-Target`.
 
 ## Fichiers
 
@@ -22,7 +24,7 @@ Cible : `ely-llm-wake-up.elylan` (Debian 13, CT 106), service systemd, derrière
 
 ## Mise en service (une fois)
 
-Prérequis hors de ce repo, voir « Infra prod » (#21) : client Keycloak de prod `i-llm-usage-monitor` (redirect URIs `/auth/callback`, `/signin-oidc`, `/swagger/oauth2-redirect.html`), backend HAProxy, user Mongo `llm-usage-monitor` (`readWrite` sur la base `llm-usage-monitor`, qui contient aussi les collections `hangfire.`), CA elylan installée sur le LXC.
+Prérequis hors de ce repo, voir « Infra prod » (#21) : client Keycloak de prod `i-llm-usage-monitor` (redirect URIs `/auth/callback`, `/signin-oidc`, `/swagger/oauth2-redirect.html`), backend HAProxy, user Mongo `llm-usage-monitor` (`readWrite` sur la base `llm-usage-monitor`, qui contient aussi les collections `hangfire.`), CA interne installée sur le LXC.
 
 1. Compte de service et CLIs :
    ```sh
@@ -36,7 +38,7 @@ Prérequis hors de ce repo, voir « Infra prod » (#21) : client Keycloak de pro
    # Copilot : suivi seul (crédits IA mensuels). Le service lit le token stocké par le CLI dans ~/.copilot/config.json.
    sudo -u llm-monitor -H bash -lc 'copilot login'
    ```
-2. Configuration : remplir une copie locale de `appsettings.Production.example.json` (mot de passe Mongo, IP de HAProxy dans `ForwardedHeaders:KnownProxies` — `10.0.0.20` = `proxy.elylan`, sans quoi les redirections OIDC partent en `http`), puis l'installer depuis le poste :
+2. Configuration : remplir une copie locale de `appsettings.Production.example.json` (mot de passe Mongo, IP de HAProxy dans `ForwardedHeaders:KnownProxies` — `<ip-haproxy>`, sans quoi les redirections OIDC partent en `http`), puis l'installer depuis le poste :
    ```powershell
    ./deploy/deploy.ps1 -UploadSettings deploy/config/appsettings.Production.json
    ```
@@ -90,19 +92,19 @@ Dans les réglages du Pi, `Urls` porte son adresse et `ForwardedHeaders:KnownPro
 
 ## Exposition réseau
 
-Le LXC n'a qu'une interface, `eth0` en `10.0.10.221/24` (passerelle `10.0.10.254`) ; HAProxy (`proxy.elylan`, `10.0.0.20`) l'atteint par routage, et c'est la seule adresse autorisée à poser les en-têtes `X-Forwarded-*` (`ForwardedHeaders:KnownProxies`).
+Le LXC n'a qu'une interface, `eth0` (`<ip-hôte>`) ; HAProxy (`<ip-haproxy>`) l'atteint par routage, et c'est la seule adresse autorisée à poser les en-têtes `X-Forwarded-*` (`ForwardedHeaders:KnownProxies`). Déclarer l'adresse depuis laquelle HAProxy se connecte (`ss -tn 'sport = :5000'` sur l'hôte), celle de chaque nœud s'il y en a plusieurs, et pas l'adresse virtuelle. Contrôle : `https://` doit renvoyer l'en-tête `Strict-Transport-Security`.
 
 **Liaison de Kestrel** : l'unité écoute par défaut sur `http://0.0.0.0:5000` (`ASPNETCORE_URLS`). La clé `Urls` du fichier de prod la remplace :
 
 ```json
-"Urls": "http://10.0.10.221:5000;http://127.0.0.1:5000"
+"Urls": "http://<ip-hôte>:5000;http://127.0.0.1:5000"
 ```
 
-La boucle locale reste nécessaire : `deploy.ps1` sonde `http://127.0.0.1:5000/health/live`. Une interface unique rend cette liaison peu restrictive : un hôte du LAN joint toujours `10.0.10.221:5000` sans passer par HAProxy (pas de TLS, `X-Forwarded-*` ignorés car il n'est pas un proxy connu, mais l'API reste appelable avec un token).
+La boucle locale reste nécessaire : `deploy.ps1` sonde `http://127.0.0.1:5000/health/live`. Une interface unique rend cette liaison peu restrictive : un hôte du LAN joint toujours `<ip-hôte>:5000` sans passer par HAProxy (pas de TLS, `X-Forwarded-*` ignorés car il n'est pas un proxy connu, mais l'API reste appelable avec un token).
 
 **Pare-feu (la vraie barrière)** : n'accepter le port 5000 que depuis HAProxy et la boucle locale. Au choix :
 
-- pare-feu Proxmox du CT 106 : règle `IN ACCEPT -source 10.0.0.20 -p tcp -dport 5000`, puis `IN DROP -p tcp -dport 5000` ;
+- pare-feu Proxmox du conteneur : règle `IN ACCEPT -source <ip-haproxy> -p tcp -dport 5000`, puis `IN DROP -p tcp -dport 5000` ;
 - nftables dans le LXC (aucune règle aujourd'hui, politique `accept`) :
   ```sh
   cat > /etc/nftables.conf <<'NFT'
@@ -112,7 +114,7 @@ La boucle locale reste nécessaire : `deploy.ps1` sonde `http://127.0.0.1:5000/h
   	chain input {
   		type filter hook input priority filter; policy accept;
   		iif "lo" accept
-  		tcp dport 5000 ip saddr 10.0.0.20 accept
+  		tcp dport 5000 ip saddr <ip-haproxy> accept
   		tcp dport 5000 drop
   	}
   }
@@ -120,7 +122,7 @@ La boucle locale reste nécessaire : `deploy.ps1` sonde `http://127.0.0.1:5000/h
   systemctl enable --now nftables
   ```
 
-Vérifier ensuite que `https://monitor.llm.elyspio.fr/health/live` répond et qu'un `curl http://10.0.10.221:5000/health/live` depuis un autre hôte du LAN échoue.
+Vérifier ensuite que `https://monitor.llm.elyspio.fr/health/live` répond et qu'un `curl http://<ip-hôte>:5000/health/live` depuis un autre hôte du LAN échoue.
 
 ## Durcissement
 
@@ -165,7 +167,7 @@ Pour ne surveiller que les pannes franches (sans les `Degraded`), un moniteur **
 
 ### Base MongoDB
 
-La base `llm-usage-monitor` de `rs-shard-a` contient tout l'état : réglages (token ntfy chiffré), état des providers, historique, déclenchements, usage en tokens, **clés Data Protection** (`dataProtectionKeys`, sans elles le token ntfy est illisible) et jobs Hangfire (`hangfire.*`). Le LXC ne garde rien d'autre que les identifiants CLI.
+La base `llm-usage-monitor` de production contient tout l'état : réglages (token ntfy chiffré), état des providers, historique, déclenchements, usage en tokens, **clés Data Protection** (`dataProtectionKeys`, sans elles le token ntfy est illisible) et jobs Hangfire (`hangfire.*`). Le LXC ne garde rien d'autre que les identifiants CLI.
 
 Si la sauvegarde du shard ne couvre pas déjà cette base, un dump quotidien depuis un hôte qui a `mongodump` (mongodb-database-tools) et un compte `backup` (ou `read` sur la base) :
 
@@ -236,7 +238,7 @@ Appliquée au démarrage par `MongoStorageInitializer` (index TTL, `collMod` sur
 | jobs Hangfire en échec | 7 jours | job récurrent `purge-failed-jobs` (5 h UTC) : passés en `Deleted`, ils expirent le lendemain |
 | `tokenUsage`, `settings`, `providerStates`, `modelPrices`, `usageMachines`, `dataProtectionKeys` | sans expiration | — |
 
-`collMod` demande plus que `readWrite` (rôle `dbAdmin` sur la base). Sans ce droit, l'application démarre quand même et journalise la commande à lancer à la main (`Retention not applied...`). Une fois, avec un compte admin de `rs-shard-a` :
+`collMod` demande plus que `readWrite` (rôle `dbAdmin` sur la base). Sans ce droit, l'application démarre quand même et journalise la commande à lancer à la main (`Retention not applied...`). Une fois, avec un compte admin du cluster :
 
 ```js
 use llm-usage-monitor

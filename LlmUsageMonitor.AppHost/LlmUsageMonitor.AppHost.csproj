@@ -1,4 +1,4 @@
-<Project Sdk="Aspire.AppHost.Sdk/17.0.2">
+<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
@@ -6,10 +6,8 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\LlmUsageMonitor.Api\LlmUsageMonitor.WebApi\LlmUsageMonitor.WebApi.csproj" />
-    </ItemGroup>
-
-    <ItemGroup>
+        <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.2"/>
+        <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.2"/>
         <PackageReference Include="Aspire.Hosting.JavaScript" Version="17.0.2"/>
         <!-- Prerelease, accepted: the Keycloak integration of Aspire only ships as preview, aligned on the Aspire version. It
              runs the development identity provider of the AppHost and never reaches the deployed artifact. -->

@@ -1,7 +1,6 @@
 using System.Net.NetworkInformation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Projects;
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -47,7 +46,7 @@ var keycloak = builder.AddKeycloak("keycloak", keycloakPort, keycloakAdminUserna
 var oidcAuthority = ReferenceExpression.Create($"{keycloak.GetEndpoint("http")}/realms/llm-usage-monitor");
 const string oidcClientId = "i-llm-usage-monitor";
 
-var api = builder.AddProject<LlmUsageMonitor_WebApi>("api")
+var api = builder.AddDotnetProject("api", "../LlmUsageMonitor.Api/LlmUsageMonitor.WebApi/LlmUsageMonitor.WebApi.csproj")
 	.WithEndpoint("https", annotation => annotation.Port = apiPort)
 	.WithReference(mongoDatabase, "MongoDB")
 	.WaitFor(mongoDatabase)
