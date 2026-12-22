@@ -42,6 +42,7 @@ get() {
 [[ $(get /) == "200 text/html"* ]] || fail "/ is not the embedded index.html"
 grep -q '<div id="root">' body.txt || fail "/ does not serve the SPA shell"
 grep -qi '^content-security-policy:.*script-src .self.' headers.txt || fail "/ has no content security policy"
+grep -qi '^x-content-type-options: nosniff' headers.txt || fail "/ has no security headers"
 asset=$(grep -o 'src="/assets/[^"]*\.js"' body.txt | head -n 1 | cut -d '"' -f 2)
 [[ -n $asset ]] || fail "index.html references no script asset"
 

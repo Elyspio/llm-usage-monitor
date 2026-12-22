@@ -60,6 +60,7 @@ public sealed class HealthEndpointTests(ApiFactory factory) : IClassFixture<ApiF
 	{
 		await SetLastSuccess(Provider.Claude, TimeSpan.FromMinutes(30));
 		await SetLastSuccess(Provider.Codex, TimeSpan.FromHours(2));
+		await SetLastSuccess(Provider.Copilot, TimeSpan.FromHours(3));
 
 		var (status, body) = await GetReady();
 

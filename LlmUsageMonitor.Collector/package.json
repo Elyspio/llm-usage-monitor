@@ -1,6 +1,6 @@
 {
 	"name": "@elyspio/llm-usage-collector",
-	"version": "0.4.0",
+	"version": "0.4.1",
 	"description": "Uploads the hourly Claude Code and Codex token usage of a workstation to LLM Usage Monitor.",
 	"license": "MIT",
 	"author": "jona.guich69@gmail.com",
@@ -34,14 +34,14 @@
 		"test": "vp test run"
 	},
 	"devDependencies": {
-		"@elyspio/vite-eslint-config": "8.0.0-rc.0",
-		"@types/node": "^26.5.1",
-		"typescript": "^7.0.2",
+		"@elyspio/vite-eslint-config": "8.0.0",
+		"@types/node": "^26.6.12",
+		"typescript": "^7.1.2",
 		"vite": "catalog:",
 		"vite-plus": "catalog:"
 	},
 	"engines": {
 		"node": ">=26"
 	},
-	"packageManager": "pnpm@12.5.1"
+	"packageManager": "pnpm@12.30.1"
 }

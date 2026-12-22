@@ -6,7 +6,7 @@
 
     <ItemGroup>
         <PackageReference Include="Elyspio.Utils.Telemetry" Version="3.0.0"/>
-        <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.0"/>
+        <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="11.0.1"/>
         <PackageReference Include="Scrutor" Version="7.0.0"/>
     </ItemGroup>
 

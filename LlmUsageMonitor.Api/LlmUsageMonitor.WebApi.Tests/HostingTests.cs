@@ -115,12 +115,12 @@ public sealed class ProductionHostingTests(ProductionApiFactory factory) : IClas
 	}
 
 	[Fact]
-	public async Task The_hangfire_dashboard_keeps_its_own_pages_without_the_policy()
+	public async Task The_hangfire_dashboard_keeps_its_inline_scripts_but_is_never_framed()
 	{
 		using var client = factory.CreateClient();
 
 		var response = await client.GetAsync("/hangfire", TestContext.Current.CancellationToken);
 
-		response.Headers.Contains("Content-Security-Policy").ShouldBeFalse();
+		response.Headers.GetValues("Content-Security-Policy").ShouldHaveSingleItem().ShouldBe(ProductionHosting.DashboardContentSecurityPolicy);
 	}
 }

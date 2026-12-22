@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { readJson, writeJsonAtomic } from "../files";
+import { secureFetch } from "../secure-fetch";
 
 /** A token about to expire is refreshed before the upload rather than refused by the monitor. */
 const EXPIRY_MARGIN_MS = 60_000;
@@ -159,14 +160,14 @@ export class DeviceAuth {
 	private async discover(): Promise<Discovery> {
 		if (this.discovery) return this.discovery;
 		const url = `${this.options.issuer.replace(/\/$/, "")}/.well-known/openid-configuration`;
-		const response = await fetch(url);
+		const response = await secureFetch(url);
 		if (!response.ok) throw new AuthError(`OIDC discovery failed (${response.status}) on ${url}`);
 		this.discovery = (await response.json()) as Discovery;
 		return this.discovery;
 	}
 
 	private request(url: string, form: Record<string, string>) {
-		return fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form) });
+		return secureFetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form) });
 	}
 
 	private async post<T>(url: string, form: Record<string, string>): Promise<T> {

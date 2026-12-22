@@ -26,16 +26,22 @@ if (-not (Test-Path $Unit -PathType Leaf)) { throw "No systemd unit at $Unit." }
 # The settings file holds the Mongo password: it is uploaded on demand, and never committed.
 Invoke-Remote $Target "test -s $SettingsFile" "Missing or empty $SettingsFile on ${Target}: deploy once with -UploadSettings, see deploy/README.md."
 
-# -C: the executable compresses to about a third of its size.
-scp -C $Executable "${Target}:/tmp/llm-usage-monitor"
-if ($LASTEXITCODE -ne 0) { throw "scp failed" }
+# root installs what is uploaded: it transits through a directory only root can write. A fixed name in /tmp could be created
+# first, then swapped, by any account of the host, the service one included.
+$uploadDirectory = (Invoke-Remote $Target "umask 077 && mktemp -d" "remote creation of the upload directory failed" | Select-Object -Last 1).Trim()
 
-scp $Unit "${Target}:/tmp/llm-usage-monitor.service"
-if ($LASTEXITCODE -ne 0) { throw "scp of the unit failed" }
+# -C: the executable compresses to about a third of its size.
+scp -C $Executable "${Target}:$uploadDirectory/llm-usage-monitor"
+if ($LASTEXITCODE -eq 0) { scp $Unit "${Target}:$uploadDirectory/llm-usage-monitor.service" }
+if ($LASTEXITCODE -ne 0) {
+	Invoke-Remote $Target "rm -rf $uploadDirectory"
+	throw "scp failed"
+}
 
 Invoke-Remote $Target @"
 set -eu
-install -m 644 /tmp/llm-usage-monitor.service /etc/systemd/system/llm-usage-monitor.service
+trap 'rm -rf $uploadDirectory' EXIT
+install -m 644 $uploadDirectory/llm-usage-monitor.service /etc/systemd/system/llm-usage-monitor.service
 systemctl daemon-reload
 systemctl enable llm-usage-monitor >/dev/null
 systemctl stop llm-usage-monitor || true
@@ -43,8 +49,7 @@ systemctl stop llm-usage-monitor || true
 install -d -m 755 $InstallDirectory
 # Left by the archives installed before: an appsettings.json on disk would override the defaults embedded in the executable.
 find $InstallDirectory -mindepth 1 -maxdepth 1 ! -name LlmUsageMonitor.WebApi -exec rm -rf {} +
-install -m 755 /tmp/llm-usage-monitor $InstallDirectory/LlmUsageMonitor.WebApi
-rm -f /tmp/llm-usage-monitor /tmp/llm-usage-monitor.service
+install -m 755 $uploadDirectory/llm-usage-monitor $InstallDirectory/LlmUsageMonitor.WebApi
 # A deployment is a deliberate start: it clears a start limit reached by a previous crash loop.
 systemctl reset-failed llm-usage-monitor || true
 systemctl start llm-usage-monitor

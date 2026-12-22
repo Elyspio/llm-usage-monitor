@@ -15,7 +15,7 @@ Build et tests verts en local avant chaque merge : les PRs n'ont pas de CI. Dock
 
 ## Règles
 
-- Auth : la `FallbackPolicy` exige le rôle admin ; un endpoint anonyme se déclare par `AllowAnonymous`.
+- Auth : la `FallbackPolicy` exige le rôle admin et un token de l'application ; un endpoint anonyme se déclare par `AllowAnonymous`. Les tokens des collecteurs, gardés sur les postes, n'ouvrent que `AdminPolicy.UploadName`.
 - Changement d'API : le build de `WebApi` réécrit `LlmUsageMonitor.Front/openapi/llm-usage-monitor.json`, `pnpm gen:api` régénère le client ; commiter les deux.
 - Ce build démarre l'application sans MongoDB : tout service qui se connecte à sa construction s'exclut via `OpenApiGeneration.IsRunning`.
 - CSP de prod : un script inline ou un appel vers un nouvel hôte s'ajoute dans `ProductionHosting.ContentSecurityPolicy`.

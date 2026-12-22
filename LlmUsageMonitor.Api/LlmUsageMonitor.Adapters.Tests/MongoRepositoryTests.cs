@@ -34,7 +34,7 @@ public sealed class MongoFixture : IAsyncLifetime
 		{
 			DatabaseName = $"tests-{Guid.NewGuid():N}",
 			AuthenticationSource = "admin"
-		}.ToString();
+		}.ToMongoUrl().Url;
 	}
 
 	/// <summary>The MongoDB adapter on a fresh database per test, or on <paramref name="connectionString" /> when given.</summary>

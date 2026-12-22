@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -31,8 +32,13 @@ public static class HangfireDashboardAuthentication
 
 	public static AuthenticationBuilder AddHangfireDashboardSignIn(this AuthenticationBuilder builder)
 	{
+		// The shared key ring is stored in clear in MongoDB: a reader of the database, or of a dump, could write itself an
+		// administrator cookie. These keys never leave the process; a restart only asks for a new sign-in.
+		var cookieKeys = new EphemeralDataProtectionProvider();
+
 		builder.AddCookie(CookieScheme, options =>
 		{
+			options.DataProtectionProvider = cookieKeys;
 			options.Cookie.Name = CookieName;
 			options.Cookie.Path = "/hangfire";
 			options.Cookie.HttpOnly = true;
@@ -62,6 +68,7 @@ public static class HangfireDashboardAuthentication
 		builder.Services.AddOptions<OpenIdConnectOptions>(OidcScheme)
 			.Configure<IOptions<OidcConfig>, IHostEnvironment>((options, oidc, environment) =>
 			{
+				options.DataProtectionProvider = cookieKeys;
 				options.SignInScheme = CookieScheme;
 				options.Authority = oidc.Value.Issuer;
 				options.ClientId = oidc.Value.ClientId;

@@ -22,7 +22,7 @@ const server = setupServer(
 beforeAll(() => {
 	configureApiClient();
 	client.setConfig({ baseUrl: apiUrl });
-	server.listen({ onUnhandledRequest: "error" });
+	server.listen({ onUnhandledFrame: "error" });
 });
 afterAll(() => server.close());
 

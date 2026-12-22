@@ -7,6 +7,7 @@ import { acquireLock } from "./lock";
 import { type CodexFileState, emptyCodexFileState, emptyState, parseBucketKey, prune, readClaudeLine, readCodexLine, readCopilotLine, splitLines, type UsageState } from "./parser";
 import { defaultDataDir, defaultLogSources } from "./paths";
 import type { CollectorLogger, CollectorSettings, CollectorStatus, LogSource, PersistedStatus, SyncResult } from "./types";
+import { secureFetch } from "./secure-fetch";
 
 const CHUNK_SIZE = 8 * 1024 * 1024;
 /** The monitor accepts at most 2000 buckets per upload. */
@@ -202,7 +203,7 @@ export class LlmUsageCollector {
 		for (let index = 0; index === 0 || index < keys.length; index += MAX_BUCKETS) {
 			const batch = keys.slice(index, index + MAX_BUCKETS);
 			const token = await this.options.getAccessToken();
-			const response = await fetch(`${baseUrl}/api/token-usage`, {
+			const response = await secureFetch(`${baseUrl}/api/token-usage`, {
 				method: "POST",
 				headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
 				body: JSON.stringify({

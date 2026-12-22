@@ -15,11 +15,14 @@ let issuer: string;
 let requests: { path: string; form: Form }[];
 /** Answers of the token endpoint, in order; the last one repeats. */
 let tokenAnswers: { status: number; body: object }[];
+/** Replaces the endpoints of the test server in the discovery document. */
+let discovery: Record<string, string>;
 
 beforeEach(async () => {
 	dataDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "llm-usage-auth-"));
 	requests = [];
 	tokenAnswers = [];
+	discovery = {};
 	server = http.createServer((request, response) => {
 		let body = "";
 		request.on("data", (chunk: Buffer) => (body += chunk.toString()));
@@ -27,7 +30,8 @@ beforeEach(async () => {
 			const url = request.url ?? "";
 			const send = (status: number, value: object) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
 			if (url.endsWith("/.well-known/openid-configuration"))
-				return send(200, { token_endpoint: `${issuer}/token`, device_authorization_endpoint: `${issuer}/device`, revocation_endpoint: `${issuer}/revoke` });
+				return send(200, { token_endpoint: `${issuer}/token`, device_authorization_endpoint: `${issuer}/device`, revocation_endpoint: `${issuer}/revoke`, ...discovery });
+			if (url.endsWith("/moved")) return response.writeHead(307, { Location: `${issuer}/token` }).end();
 
 			requests.push({ path: url, form: Object.fromEntries(new URLSearchParams(body)) });
 			if (url.endsWith("/device")) return send(200, { device_code: "dev-1", user_code: "ABCD-EFGH", verification_uri: `${issuer}/device`, expires_in: 600, interval: 1 });
@@ -49,6 +53,35 @@ afterEach(async () => {
 
 const clock = { now: Date.parse("2026-10-01T12:00:00Z") };
 const auth = () => new DeviceAuth({ issuer, clientId: "i-llm-usage-collector", dataDir, now: () => clock.now, sleep: async () => undefined });
+
+describe("transport of the tokens", () => {
+	const storeSession = (storedIssuer: string) =>
+		fs.promises.writeFile(path.join(dataDir, "token.json"), JSON.stringify({ issuer: storedIssuer, clientId: "i-llm-usage-collector", refreshToken: "offline" }));
+
+	it("refuses a plain http issuer kept in the settings of an earlier version", async () => {
+		await storeSession("http://idp.test/realms/internal");
+		const session = new DeviceAuth({ issuer: "http://idp.test/realms/internal", clientId: "i-llm-usage-collector", dataDir });
+
+		await expect(session.getAccessToken()).rejects.toThrow("only sent over https");
+	});
+
+	it("refuses a plain http endpoint announced by the issuer", async () => {
+		discovery = { token_endpoint: "http://idp.test/token", device_authorization_endpoint: "http://idp.test/device" };
+		await storeSession(issuer);
+
+		await expect(auth().getAccessToken()).rejects.toThrow("http://idp.test/token is refused");
+		await expect(auth().login(() => undefined)).rejects.toThrow("http://idp.test/device is refused");
+	});
+
+	it("never follows a redirection with the offline token", async () => {
+		discovery = { token_endpoint: `${issuer}/moved` };
+		tokenAnswers = [{ status: 200, body: { access_token: "leaked", expires_in: 300 } }];
+		await storeSession(issuer);
+
+		await expect(auth().getAccessToken()).rejects.toThrow();
+		expect(requests).toEqual([]);
+	});
+});
 
 describe("device flow", () => {
 	it("polls until the code is entered, slowing down when asked, and keeps the offline token", async () => {

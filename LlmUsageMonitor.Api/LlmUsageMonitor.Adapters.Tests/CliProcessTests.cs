@@ -29,6 +29,55 @@ public sealed class CliProcessTests
 		result.StandardOutput.Trim().ShouldBe("hello");
 	}
 
+	[Theory]
+	[InlineData("ConnectionStrings__LumSecret")]
+	[InlineData("LUM_TEST_MONGODB_PASSWORD")]
+	[InlineData("GH_TOKEN")]
+	public async Task The_secrets_of_the_service_are_not_inherited_by_the_cli(string variable)
+	{
+		var previous = Environment.GetEnvironmentVariable(variable);
+		Environment.SetEnvironmentVariable(variable, "service-only-value");
+		try
+		{
+			var (executable, arguments) = Shell("set", "env");
+
+			var result = await CliProcess.Run(executable, arguments, Path.GetTempPath(), TimeSpan.FromSeconds(10), NullLogger.Instance, Token);
+
+			result.StandardOutput.ShouldNotContain("service-only-value");
+			result.StandardOutput.ShouldContain("PATH", Case.Insensitive);
+		}
+		finally
+		{
+			Environment.SetEnvironmentVariable(variable, previous);
+		}
+	}
+
+	[Theory]
+	[InlineData("CUSTOMCONNSTR_MongoDB")]
+	[InlineData("MONGODB_URI")]
+	[InlineData("COPILOT_GITHUB_TOKEN")]
+	[InlineData("NPM_TOKEN")]
+	[InlineData("OTEL_EXPORTER_OTLP_HEADERS")]
+	public void The_other_names_of_a_secret_are_removed_too(string variable)
+	{
+		CliProcess.IsServiceSecret(variable).ShouldBeTrue();
+	}
+
+	[Theory]
+	[InlineData("PATH")]
+	[InlineData("HOME")]
+	[InlineData("HTTPS_PROXY")]
+	[InlineData("CLAUDE_CONFIG_DIR")]
+	[InlineData("CLAUDE_CODE_OAUTH_CLIENT_SECRET")]
+	[InlineData("CLAUDE_CODE_OAUTH_TOKEN")]
+	[InlineData("ANTHROPIC_API_KEY")]
+	[InlineData("CODEX_HOME")]
+	[InlineData("OPENAI_API_KEY")]
+	public void The_variables_of_the_cli_are_kept(string variable)
+	{
+		CliProcess.IsServiceSecret(variable).ShouldBeFalse();
+	}
+
 	[Fact]
 	public async Task A_child_that_keeps_the_output_open_after_the_cli_exits_is_a_timeout()
 	{

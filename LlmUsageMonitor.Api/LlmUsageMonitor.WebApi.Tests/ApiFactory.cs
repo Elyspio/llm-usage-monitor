@@ -68,7 +68,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
 	protected override void ConfigureWebHost(IWebHostBuilder builder)
 	{
-		var connectionString = new MongoUrlBuilder(_mongo.GetConnectionString()) { DatabaseName = "llm-usage-monitor", AuthenticationSource = "admin" }.ToString();
+		var connectionString = new MongoUrlBuilder(_mongo.GetConnectionString()) { DatabaseName = "llm-usage-monitor", AuthenticationSource = "admin" }.ToMongoUrl().Url;
 
 		builder.UseEnvironment(EnvironmentName);
 		builder.UseWebRoot(WebRoot);

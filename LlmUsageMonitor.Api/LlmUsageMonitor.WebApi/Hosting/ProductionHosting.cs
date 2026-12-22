@@ -89,10 +89,11 @@ public static class ProductionHosting
 	}
 
 	/// <summary>
-	///     In production, every response but the Hangfire dashboard (its own pages, its own sign-in) carries the
-	///     <see cref="ContentSecurityPolicy" />. Placed before the static files, which serve the SPA.
+	///     In production, every response carries the security headers and the <see cref="ContentSecurityPolicy" />; the Hangfire
+	///     dashboard (its own pages, with inline scripts) a policy reduced to <see cref="DashboardContentSecurityPolicy" />.
+	///     Placed first, and written as the response starts: the exception handler clears the headers set before.
 	/// </summary>
-	public static void UseContentSecurityPolicy(this WebApplication app)
+	public static void UseSecurityHeaders(this WebApplication app)
 	{
 		if (!app.Environment.IsProduction())
 		{
@@ -102,14 +103,26 @@ public static class ProductionHosting
 		var policy = ContentSecurityPolicy(app.Services.GetRequiredService<IOptions<OidcConfig>>().Value);
 		app.Use((context, next) =>
 		{
-			if (!context.Request.Path.StartsWithSegments("/hangfire"))
+			var dashboard = context.Request.Path.StartsWithSegments("/hangfire");
+			context.Response.OnStarting(() =>
 			{
-				context.Response.Headers.ContentSecurityPolicy = policy;
-			}
+				var headers = context.Response.Headers;
+				headers.ContentSecurityPolicy = dashboard ? DashboardContentSecurityPolicy : policy;
+				headers.XFrameOptions = "DENY";
+				headers.XContentTypeOptions = "nosniff";
+				headers["Referrer-Policy"] = "same-origin";
+				headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=(), payment=(), usb=()";
+				// The host alone: the other subdomains are not this application's to decide for.
+				if (context.Request.IsHttps) headers.StrictTransportSecurity = "max-age=31536000";
+				return Task.CompletedTask;
+			});
 
 			return next(context);
 		});
 	}
+
+	/// <summary>No framing (its buttons delete and run jobs), no plugin, no other base; its inline scripts forbid more.</summary>
+	public const string DashboardContentSecurityPolicy = "object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
 	/// <summary>
 	///     The scripts come from the application only (index.html has no inline script, <c>/conf.js</c> is a file), the API

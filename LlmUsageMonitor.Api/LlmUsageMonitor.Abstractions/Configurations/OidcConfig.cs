@@ -21,8 +21,8 @@ public sealed class OidcConfig
 	public required string ClientId { get; init; }
 
 	/// <summary>
-	///     The other clients whose access tokens the API accepts (their <c>azp</c> claim), besides <see cref="ClientId" />: the
-	///     standalone collector and Elytools upload the token usage with their own Keycloak client.
+	///     The other clients whose access tokens the API accepts (their <c>azp</c> claim), besides <see cref="ClientId" />, to
+	///     upload the token usage and nothing else: the standalone collector and Elytools, with their own Keycloak client.
 	/// </summary>
 	public string[] AuthorizedParties { get; init; } = [];
 
