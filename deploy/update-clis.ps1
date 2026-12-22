@@ -4,15 +4,17 @@
 	so that no process of the previous version stays running (the Codex app-server).
 .EXAMPLE
 	./deploy/update-clis.ps1
-	./deploy/update-clis.ps1 -Target root@raspberrypi.elylan
+	./deploy/update-clis.ps1 -Target root@<pi>
 #>
 param(
-	[string]$Target = "root@ely-llm-wake-up.elylan",
+	# The SSH target; deploy/target.local by default.
+	[string]$Target,
 	[string]$Account = "llm-monitor"
 )
 
 $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSScriptRoot "scripts/Remote.psm1") -Force
+if (-not $Target) { $Target = Get-DefaultTarget }
 
 Invoke-Remote $Target @"
 set -e

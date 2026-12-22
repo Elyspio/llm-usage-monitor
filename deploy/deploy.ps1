@@ -6,13 +6,14 @@
 .EXAMPLE
 	./deploy/deploy.ps1 -Version 1.2.0
 	./deploy/deploy.ps1
-	./deploy/deploy.ps1 -Target root@ely-llm-wake-up.elylan
-	./deploy/deploy.ps1 -Platform arm64 -Target root@raspberrypi.elylan -Version 1.2.0
+	./deploy/deploy.ps1 -Target root@<host>
+	./deploy/deploy.ps1 -Platform arm64 -Target root@<pi> -Version 1.2.0
 #>
 param(
 	[ValidateSet("x64", "arm64")]
 	[string]$Platform = "x64",
-	[string]$Target = "root@ely-llm-wake-up.elylan",
+	# The SSH target; deploy/target.local by default (one line, not committed: the repository is public).
+	[string]$Target,
 	# A released version (1.2.0): its executable and its systemd unit, checked against the SHA256SUMS of the release.
 	[string]$Version,
 	[string]$InstallDirectory = "/opt/llm-usage-monitor",
@@ -27,6 +28,8 @@ $ErrorActionPreference = "Stop"
 $scripts = Join-Path $PSScriptRoot "scripts"
 
 if ($Platform -eq "arm64" -and -not $PSBoundParameters.ContainsKey("Target")) { throw "-Platform arm64 deploys to the Raspberry Pi: set -Target." }
+Import-Module (Join-Path $scripts "Remote.psm1") -Force
+if (-not $Target) { $Target = Get-DefaultTarget }
 if ($Version -and $SkipBuild) { throw "-SkipBuild applies to a local build: drop it with -Version." }
 
 if ($Version) {

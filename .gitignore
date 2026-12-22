@@ -14,3 +14,4 @@ deploy/out/
 TestResults/
 .playwright-cli/
 deploy/config/appsettings.Production.json
+deploy/target.local

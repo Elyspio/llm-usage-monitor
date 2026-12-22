@@ -4,7 +4,7 @@
 	The executable embeds the SPA and the default settings: the install directory keeps it alone (the wwwroot, appsettings
 	and .pdb files of the archives installed before are removed).
 .EXAMPLE
-	./deploy/scripts/Install-Release.ps1 -Target root@ely-llm-wake-up.elylan -Executable deploy/out/x64/LlmUsageMonitor.WebApi
+	./deploy/scripts/Install-Release.ps1 -Target root@<host> -Executable deploy/out/x64/LlmUsageMonitor.WebApi
 #>
 param(
 	[Parameter(Mandatory)]
