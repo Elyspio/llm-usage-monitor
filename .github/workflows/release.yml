@@ -223,6 +223,17 @@ jobs:
           name: collector-release
           path: artifacts
 
+      # Signed as this workflow on this tag: `llm-usage update` refuses an executable it does not cover (src/cli/provenance.ts).
+      # Before npm: the install of a published package needs it.
+      - name: Attest the executables
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: artifacts/release/llm-usage-*
+      - name: Add the attestation to the assets
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" artifacts/release/attestation.sigstore.json
       - name: Publish to npm
         run: |
           version=${TAG#collector-v}
@@ -234,16 +245,6 @@ jobs:
           tag=latest
           [[ "$version" == *-* ]] && tag=next
           npm publish ./artifacts/package/*.tgz --access public --tag "$tag"
-      # Signed as this workflow on this tag: `llm-usage update` refuses an executable it does not cover (src/cli/provenance.ts).
-      - name: Attest the executables
-        id: attest
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: artifacts/release/llm-usage-*
-      - name: Add the attestation to the assets
-        env:
-          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
-        run: cp "$BUNDLE" artifacts/release/attestation.sigstore.json
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

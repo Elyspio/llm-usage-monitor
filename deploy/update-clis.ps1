@@ -8,13 +8,15 @@
 #>
 param(
 	# The SSH target; deploy/target.local by default.
+	# An empty value (unset variable) is refused: it would silently reach the default host.
+	[ValidateNotNullOrWhiteSpace()]
 	[string]$Target,
 	[string]$Account = "llm-monitor"
 )
 
 $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSScriptRoot "scripts/Remote.psm1") -Force
-if (-not $Target) { $Target = Get-DefaultTarget }
+if (-not $PSBoundParameters.ContainsKey("Target")) { $Target = Get-DefaultTarget }
 
 Invoke-Remote $Target @"
 set -e

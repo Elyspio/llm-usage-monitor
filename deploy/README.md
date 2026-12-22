@@ -4,7 +4,7 @@ Cible : un LXC Debian 13, service systemd, derrière HAProxy qui termine le TLS 
 
 **Mise en service faite le 17 septembre 2026** : le service tourne, le cron est désactivé. La section « Mise en service » ci-dessous reste la procédure de référence pour reconstruire le LXC ; au quotidien, seule « Mises à jour » sert.
 
-**Adresses.** Le dépôt est public : les noms d'hôtes et adresses du réseau interne n'y figurent pas. Ce document écrit `<hôte>`, `<ip-hôte>` et `<ip-haproxy>` ; les scripts lisent la cible SSH dans `deploy/target.local` (une ligne, `root@<hôte>`, ignorée par git), sauf si `-Target` est donné.
+**Adresses.** Le dépôt est public : les noms d'hôtes et adresses du réseau interne n'y figurent pas. Ce document écrit `<hôte>`, `<ip-hôte>` et `<ip-haproxy>` ; `deploy.ps1` et `update-clis.ps1` lisent la cible SSH dans `deploy/target.local` (une ligne, `root@<hôte>`, ignorée par git), sauf si `-Target` est donné ; les étapes `scripts/Install-*.ps1` lancées seules demandent toujours `-Target`.
 
 ## Fichiers
 
@@ -92,7 +92,7 @@ Dans les réglages du Pi, `Urls` porte son adresse et `ForwardedHeaders:KnownPro
 
 ## Exposition réseau
 
-Le LXC n'a qu'une interface, `eth0` (`<ip-hôte>`) ; HAProxy (`<ip-haproxy>`) l'atteint par routage, et c'est la seule adresse autorisée à poser les en-têtes `X-Forwarded-*` (`ForwardedHeaders:KnownProxies`).
+Le LXC n'a qu'une interface, `eth0` (`<ip-hôte>`) ; HAProxy (`<ip-haproxy>`) l'atteint par routage, et c'est la seule adresse autorisée à poser les en-têtes `X-Forwarded-*` (`ForwardedHeaders:KnownProxies`). Déclarer l'adresse depuis laquelle HAProxy se connecte (`ss -tn 'sport = :5000'` sur l'hôte), celle de chaque nœud s'il y en a plusieurs, et pas l'adresse virtuelle. Contrôle : `https://` doit renvoyer l'en-tête `Strict-Transport-Security`.
 
 **Liaison de Kestrel** : l'unité écoute par défaut sur `http://0.0.0.0:5000` (`ASPNETCORE_URLS`). La clé `Urls` du fichier de prod la remplace :
 

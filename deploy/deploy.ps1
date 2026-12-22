@@ -13,6 +13,8 @@ param(
 	[ValidateSet("x64", "arm64")]
 	[string]$Platform = "x64",
 	# The SSH target; deploy/target.local by default (one line, not committed: the repository is public).
+	# An empty value (unset variable) is refused: it would silently reach the default host.
+	[ValidateNotNullOrWhiteSpace()]
 	[string]$Target,
 	# A released version (1.2.0): its executable and its systemd unit, checked against the SHA256SUMS of the release.
 	[string]$Version,
@@ -29,7 +31,7 @@ $scripts = Join-Path $PSScriptRoot "scripts"
 
 if ($Platform -eq "arm64" -and -not $PSBoundParameters.ContainsKey("Target")) { throw "-Platform arm64 deploys to the Raspberry Pi: set -Target." }
 Import-Module (Join-Path $scripts "Remote.psm1") -Force
-if (-not $Target) { $Target = Get-DefaultTarget }
+if (-not $PSBoundParameters.ContainsKey("Target")) { $Target = Get-DefaultTarget }
 if ($Version -and $SkipBuild) { throw "-SkipBuild applies to a local build: drop it with -Version." }
 
 if ($Version) {
