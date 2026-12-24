@@ -372,6 +372,9 @@ internal sealed class TokenUsageDocument
 	public double? CostUsd { get; set; }
 	public double? CacheSavingsUsd { get; set; }
 
+	/// <summary>Only for a cost billed by the provider.</summary>
+	public TokenCostByTypeDocument? CostByType { get; set; }
+
 	public static string Key(string machineId, Provider provider, string model, DateTimeOffset hour)
 	{
 		return $"{machineId}|{provider}|{model}|{hour.UtcDateTime:yyyy-MM-ddTHH}";
@@ -388,7 +391,8 @@ internal sealed class TokenUsageDocument
 			Hour = bucket.Hour.ToUtc(),
 			Tokens = TokenCountsDocument.FromDomain(bucket.Tokens),
 			CostUsd = bucket.Cost?.Usd,
-			CacheSavingsUsd = bucket.Cost?.CacheSavingsUsd
+			CacheSavingsUsd = bucket.Cost?.CacheSavingsUsd,
+			CostByType = bucket.Cost?.ByType is { } byType ? TokenCostByTypeDocument.FromDomain(byType) : null
 		};
 	}
 
@@ -400,7 +404,25 @@ internal sealed class TokenUsageDocument
 			Model,
 			Hour.ToOffset(),
 			Tokens.ToDomain(),
-			CostUsd is { } usd ? new TokenCost(usd, CacheSavingsUsd ?? 0) : null);
+			CostUsd is { } usd ? new TokenCost(usd, CacheSavingsUsd ?? 0, CostByType?.ToDomain()) : null);
+	}
+}
+
+internal sealed class TokenCostByTypeDocument
+{
+	public double Input { get; set; }
+	public double CacheRead { get; set; }
+	public double CacheWrite { get; set; }
+	public double Output { get; set; }
+
+	public static TokenCostByTypeDocument FromDomain(TokenCostByType cost)
+	{
+		return new() { Input = cost.Input, CacheRead = cost.CacheRead, CacheWrite = cost.CacheWrite, Output = cost.Output };
+	}
+
+	public TokenCostByType ToDomain()
+	{
+		return new(Input, CacheRead, CacheWrite, Output);
 	}
 }
 

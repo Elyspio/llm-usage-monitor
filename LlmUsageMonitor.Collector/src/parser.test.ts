@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { bucketKey, emptyCodexFileState, emptyState, parseBucketKey, prune, readClaudeLine, readCodexLine, readCopilotLine, splitLines } from "./parser";
+import { billedCost, bucketKey, emptyCodexFileState, emptyState, parseBucketKey, prune, readClaudeLine, readCodexLine, readCopilotLine, splitLines } from "./parser";
 
 const hour = Date.parse("2026-09-25T14:00:00.000Z");
 
@@ -156,7 +156,92 @@ describe("Copilot CLI logs", () => {
 
 		readCopilotLine(state, "file", copilotRecord("call_1", "2026-09-25T14:10:00.000Z", { isByok: true, model: "local-model" }));
 		readCopilotLine(state, "file", JSON.stringify({ type: "session.usage_checkpoint", timestamp: "2026-09-25T14:10:00.000Z", data: { totalPremiumRequests: 3 } }));
+		// Copilot CLI 1.6 leaves isByok out.
+		readCopilotLine(state, "file", copilotRecord("call_2", "2026-09-25T14:10:00.000Z", { isByok: undefined, model: "local-model", aiCreditsStatus: "unavailable", cost: 0 }));
 
 		expect(state.buckets).toEqual({});
+	});
+
+	it("takes back a call to a local model counted by an older collector", () => {
+		const state = emptyState();
+		readCopilotLine(state, "file", copilotRecord("call_1", "2026-09-25T14:10:00.000Z", { model: "local-model" }));
+
+		readCopilotLine(state, "file", copilotRecord("call_1", "2026-09-25T14:10:00.000Z", { model: "local-model", isByok: undefined, aiCreditsStatus: "unavailable" }));
+
+		expect(state.buckets[bucketKey("copilot", "local-model", hour)]).toEqual({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
+		expect(state.seen).toEqual({});
+	});
+});
+
+/** The bill of a call to a model at $3 / $0.15 / $15 per million tokens; the counts match {@link copilotRecord}. */
+const copilotUsage = (factor = 1, extra: Record<string, unknown>[] = [], extraCredits = 0) => {
+	const detail = (tokenType: string, tokenCount: number, usdPerMillion: number) => ({ tokenType, tokenCount, batchSize: 1_000_000, costPerBatch: usdPerMillion * factor * 1e11 });
+	const tokenDetails = [detail("input", 100, 3), detail("cache_read", 700, 0.15), detail("cache_write", 200, 0), detail("output", 40, 15)];
+	const total = tokenDetails.reduce((sum, { tokenCount, batchSize, costPerBatch }) => sum + (tokenCount * costPerBatch) / batchSize, 0);
+	return { tokenDetails: [...tokenDetails, ...extra], totalNanoAiu: total + extraCredits };
+};
+
+describe("Copilot billing", () => {
+	const key = bucketKey("copilot", "brand-new-model", hour);
+	const line = (id: string, usage: Record<string, unknown>) => copilotRecord(id, "2026-09-25T14:10:00.000Z", { model: "brand-new-model", ...usage });
+	const total = (cost: ReturnType<typeof billedCost>) => cost!.input + cost!.cacheRead + cost!.cacheWrite + cost!.output;
+
+	it("reads what GitHub billed for a model it does not know, discounts included", () => {
+		const state = emptyState();
+
+		readCopilotLine(state, "file", line("call_1", { copilotUsage: copilotUsage() }));
+		expect(billedCost(state, key)).toEqual({ input: 0.0003, cacheRead: 0.000105, cacheWrite: 0, output: 0.0006, cacheSavings: 0.001995 });
+
+		readCopilotLine(state, "file", line("call_2", { copilotUsage: copilotUsage(0.7) }));
+		readCopilotLine(state, "file", line("call_2", { copilotUsage: copilotUsage(0.7) }));
+		expect(total(billedCost(state, key))).toBeCloseTo(0.001005 * 1.7, 12);
+	});
+
+	it("keeps the billed total when a token type is unknown", () => {
+		const state = emptyState();
+
+		readCopilotLine(state, "file", line("call_1", { copilotUsage: copilotUsage(1, [{ tokenType: "video", tokenCount: 10, batchSize: 1_000_000, costPerBatch: 1e12 }], 1e7) }));
+
+		expect(total(billedCost(state, key))).toBeCloseTo(0.001005 + 0.0001, 10);
+	});
+
+	it.each([
+		["no bill", undefined],
+		["no total", { tokenDetails: copilotUsage().tokenDetails }],
+		["no detail", { totalNanoAiu: 5 }],
+		["only unknown token types", { tokenDetails: [{ tokenType: "video", tokenCount: 1, batchSize: 1, costPerBatch: 5 }], totalNanoAiu: 5 }],
+	])("gives no cost to an hour with a call without a usable bill (%s)", (_, bill) => {
+		const state = emptyState();
+
+		readCopilotLine(state, "file", line("call_1", { copilotUsage: copilotUsage() }));
+		readCopilotLine(state, "file", line("call_2", { copilotUsage: bill }));
+
+		expect(state.buckets[key].output).toBe(80);
+		expect(billedCost(state, key)).toBeUndefined();
+	});
+
+	it("adds the bill of a call already counted without it, and leaves its tokens unchanged", () => {
+		const state = emptyState();
+		readCopilotLine(state, "file", line("call_1", {}));
+		// The state of a collector before 0.6.
+		delete state.credits;
+		state.dirty = {};
+		const before = state.buckets[key];
+
+		readCopilotLine(state, "file", line("call_1", { copilotUsage: copilotUsage() }));
+
+		expect(state.buckets[key]).toEqual(before);
+		expect(total(billedCost(state, key))).toBeCloseTo(0.001005, 12);
+		expect(state.dirty).toEqual({ [key]: true });
+	});
+
+	it("prunes the bill with its bucket", () => {
+		const state = emptyState();
+		readCopilotLine(state, "file", line("call_1", { copilotUsage: copilotUsage() }));
+		state.dirty = {};
+
+		prune(state, hour + 61 * 24 * 3_600_000, 60);
+
+		expect(state).toEqual(emptyState());
 	});
 });

@@ -42,6 +42,39 @@ public sealed class TokenUsageEndpointTests(ApiFactory factory) : IClassFixture<
 	}
 
 	[Fact]
+	public async Task The_cost_billed_by_the_provider_is_the_one_of_the_report()
+	{
+		using var client = factory.CreateClientWithRoles(ApiFactory.AdminRole);
+		var now = DateTimeOffset.UtcNow;
+		var hour = new DateTimeOffset(now.UtcTicks - now.UtcTicks % TimeSpan.TicksPerHour, TimeSpan.Zero);
+		var upload = new
+		{
+			machineId = "pc-billed",
+			machineName = "Billed",
+			buckets = new[]
+			{
+				new
+				{
+					provider = "copilot",
+					model = "gemini-4-neon",
+					hour,
+					tokens = new { input = 1000, cacheRead = 0, cacheWrite = 0, output = 100 },
+					cost = new { input = 0.003, cacheRead = 0, cacheWrite = 0, output = 0.0015, cacheSavings = 0 }
+				}
+			}
+		};
+
+		var uploaded = await client.PostAsJsonAsync("/api/token-usage", upload, Token);
+		var report = await client.GetFromJsonAsync<JsonElement>("/api/token-usage?range=24h&machineId=pc-billed", Token);
+
+		uploaded.StatusCode.ShouldBe(HttpStatusCode.OK, await uploaded.Content.ReadAsStringAsync(Token));
+		(await uploaded.Content.ReadFromJsonAsync<JsonElement>(Token)).GetProperty("unpriced").GetInt32().ShouldBe(0);
+		var row = report.GetProperty("rows").EnumerateArray().ShouldHaveSingleItem();
+		row.GetProperty("costUsd").GetDouble().ShouldBe(0.0045, 1e-9);
+		row.GetProperty("costByType").GetProperty("output").GetDouble().ShouldBe(0.0015, 1e-9);
+	}
+
+	[Fact]
 	public async Task Only_the_known_ranges_are_accepted()
 	{
 		using var client = factory.CreateClientWithRoles(ApiFactory.AdminRole);

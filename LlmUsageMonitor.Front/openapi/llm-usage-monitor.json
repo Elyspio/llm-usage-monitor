@@ -659,6 +659,38 @@
   },
   "components": {
     "schemas": {
+      "BilledCost": {
+        "required": [
+          "input",
+          "cacheRead",
+          "cacheWrite",
+          "output",
+          "cacheSavings"
+        ],
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "number",
+            "format": "double"
+          },
+          "cacheRead": {
+            "type": "number",
+            "format": "double"
+          },
+          "cacheWrite": {
+            "type": "number",
+            "format": "double"
+          },
+          "output": {
+            "type": "number",
+            "format": "double"
+          },
+          "cacheSavings": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "ConsumeResetCreditRequest": {
         "required": [
           "creditId",
@@ -1555,6 +1587,16 @@
           },
           "tokens": {
             "$ref": "#/components/schemas/TokenCounts"
+          },
+          "cost": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BilledCost"
+              }
+            ]
           }
         }
       },

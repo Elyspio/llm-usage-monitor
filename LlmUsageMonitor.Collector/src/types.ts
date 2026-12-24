@@ -10,6 +10,15 @@ export type LlmTokenCounts = {
 	output: number;
 };
 
+/**
+ * What the provider billed for an hour, in US dollars, as its CLI logged it. Only Copilot writes it: the monitor prices the
+ * other hours from its own table.
+ */
+export type LlmBilledCost = LlmTokenCounts & {
+	/** What the cached input would have cost more at the input price. */
+	cacheSavings: number;
+};
+
 /** Winston-compatible: the collector only logs a message and an optional object. */
 export type CollectorLogger = {
 	debug(message: string, meta?: unknown): void;

@@ -67,6 +67,64 @@ public sealed class TokenUsageTests
 	}
 
 	[Fact]
+	public async Task A_billed_cost_is_kept_as_is_whatever_the_price_table_says()
+	{
+		var billed = new BilledCost(0.3, 0.15, 0.05, 1.5, 2.85);
+
+		var result = (await _service.Upload(Upload(
+			new(Provider.Copilot, "brand-new-model", CurrentHour, new(100_000, 1_000_000, 0, 100_000), billed),
+			new(Provider.Copilot, "claude-opus-5", CurrentHour, new(1_000_000, 0, 0, 0), new(3.5, 0, 0, 0, 0))), Token)).ShouldSucceed();
+		var rows = (await _service.Get(TokenUsageRange.Last24Hours, null, null, Token)).ShouldSucceed().Rows;
+
+		result.ShouldBe(new(2, 0));
+		var row = rows.Single(row => row.Model == "brand-new-model");
+		row.CostUsd!.Value.ShouldBe(2, 1e-9);
+		row.CacheSavingsUsd!.Value.ShouldBe(2.85, 1e-9);
+		row.CostByType.ShouldBe(new(0.3, 0.15, 0.05, 1.5));
+		row.UnpricedTokens.ShouldBe(0);
+		// The discounted bill, not the $5 of the table.
+		rows.Single(row => row.Model == "claude-opus-5").CostUsd!.Value.ShouldBe(3.5, 1e-9);
+	}
+
+	[Fact]
+	public async Task An_hour_uploaded_again_with_its_bill_gets_a_cost()
+	{
+		(await _service.Upload(Upload(new TokenUsageBucketUpload(Provider.Copilot, "gemini-4-neon", CurrentHour, new(10, 0, 0, 0))), Token)).ShouldSucceed().Unpriced.ShouldBe(1);
+		(await _service.Upload(Upload(new TokenUsageBucketUpload(Provider.Copilot, "gemini-4-neon", CurrentHour, new(10, 0, 0, 0), new(1, 0, 0, 0, 0))), Token)).ShouldSucceed();
+
+		var row = (await _service.Get(TokenUsageRange.Last24Hours, null, null, Token)).ShouldSucceed().Rows.ShouldHaveSingleItem();
+
+		row.CostUsd.ShouldBe(1);
+		row.UnpricedTokens.ShouldBe(0);
+	}
+
+	[Theory]
+	[InlineData(-0.1)]
+	[InlineData(double.PositiveInfinity)]
+	[InlineData(double.NaN)]
+	public async Task A_billed_cost_that_is_not_an_amount_is_rejected(double amount)
+	{
+		var upload = Upload(new TokenUsageBucketUpload(Provider.Copilot, "gemini-4-neon", CurrentHour, new(10, 0, 0, 0), new(0, 0, 0, amount, 0)));
+
+		var error = (await _service.Upload(upload, Token)).ShouldFail().ShouldBeOfType<RequestInvalid>();
+
+		error.Fields!.Keys.ShouldBe(["buckets[0].cost"]);
+		_usage.Stored.ShouldBeEmpty();
+	}
+
+	[Fact]
+	public async Task An_hour_emptied_by_its_collector_leaves_the_report()
+	{
+		(await _service.Upload(Upload(Bucket("local-model", CurrentHour.AddDays(-3), new(10, 0, 0, 5)), Bucket("claude-opus-5", CurrentHour, new(10, 0, 0, 0))), Token)).ShouldSucceed();
+		(await _service.Upload(Upload(Bucket("local-model", CurrentHour.AddDays(-3), TokenCounts.Zero)), Token)).ShouldSucceed();
+
+		var report = (await _service.Get(TokenUsageRange.All, null, null, Token)).ShouldSucceed();
+
+		report.Rows.ShouldHaveSingleItem().Model.ShouldBe("claude-opus-5");
+		report.From.ShouldBe(new DateTimeOffset(2026, 9, 25, 0, 0, 0, TimeSpan.Zero));
+	}
+
+	[Fact]
 	public async Task A_new_upload_of_the_same_hour_replaces_the_bucket()
 	{
 		(await _service.Upload(Upload(Bucket("claude-opus-5", CurrentHour, new(100, 0, 0, 10))), Token)).ShouldSucceed();

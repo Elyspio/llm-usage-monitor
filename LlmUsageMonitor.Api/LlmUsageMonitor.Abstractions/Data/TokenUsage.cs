@@ -24,7 +24,18 @@ public sealed record TokenCounts(long Input, long CacheRead, long CacheWrite, lo
 /// <param name="Model">The model name, as written in the session logs.</param>
 /// <param name="Hour">The start of the hour, UTC-aligned.</param>
 /// <param name="Tokens">The totals of the hour.</param>
-public sealed record TokenUsageBucketUpload(Provider Provider, string Model, DateTimeOffset Hour, TokenCounts Tokens);
+/// <param name="Cost">What the provider billed, when its CLI logs it (Copilot); the price table gives the cost otherwise.</param>
+public sealed record TokenUsageBucketUpload(Provider Provider, string Model, DateTimeOffset Hour, TokenCounts Tokens, BilledCost? Cost = null);
+
+/// <summary>
+///     What a provider billed for a bucket, in US dollars by token type, as read from the session logs.
+/// </summary>
+/// <param name="Input">The cost of the input tokens read without cache.</param>
+/// <param name="CacheRead">The cost of the input tokens read from the prompt cache.</param>
+/// <param name="CacheWrite">The cost of the input tokens written to the prompt cache.</param>
+/// <param name="Output">The cost of the output tokens, reasoning included.</param>
+/// <param name="CacheSavings">What the cached input would have cost more at the input price.</param>
+public sealed record BilledCost(double Input, double CacheRead, double CacheWrite, double Output, double CacheSavings);
 
 /// <summary>
 ///     The hours changed on a workstation since its last upload.
@@ -44,16 +55,17 @@ public sealed record TokenUsageUpload(string MachineId, string MachineName, IRea
 public sealed record TokenUsageUploadResult(int Stored, int Unpriced);
 
 /// <summary>
-///     A stored bucket, with the cost computed when it was uploaded.
+///     A stored bucket, with the cost billed by the provider, or computed when it was uploaded.
 /// </summary>
 public sealed record TokenUsageBucket(string MachineId, Provider Provider, string Model, DateTimeOffset Hour, TokenCounts Tokens, TokenCost? Cost);
 
 /// <summary>
-///     The API-equivalent price of a bucket.
+///     The price of a bucket: billed by the provider, or its API equivalent.
 /// </summary>
 /// <param name="Usd">The cost in US dollars.</param>
 /// <param name="CacheSavingsUsd">What the cached input would have cost more at the input price.</param>
-public sealed record TokenCost(double Usd, double CacheSavingsUsd);
+/// <param name="ByType">The billed cost by token type; <c>null</c> for a cost computed from the price table, split when reported.</param>
+public sealed record TokenCost(double Usd, double CacheSavingsUsd, TokenCostByType? ByType = null);
 
 /// <summary>
 ///     A cost split by token type; the four amounts add up to the cost.

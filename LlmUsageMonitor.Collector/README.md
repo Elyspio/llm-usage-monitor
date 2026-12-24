@@ -2,6 +2,8 @@
 
 Reads the Claude Code, Codex and Copilot CLI session logs of a workstation (`~/.claude/projects/**/*.jsonl`, `~/.codex/sessions/**/*.jsonl`, `~/.copilot/session-state/*/events.jsonl`) and uploads their hourly token usage to [LLM Usage Monitor](https://monitor.llm.elyspio.fr) (`POST /api/token-usage`).
 
+The Copilot CLI logs what GitHub bills for each call: the collector sends that cost with the tokens, so a new Copilot model needs no update. The monitor prices the Claude Code and Codex tokens itself.
+
 One package, two uses:
 
 - **library**: imported by the Elytools desktop app, which provides its own OIDC sign-in and settings;

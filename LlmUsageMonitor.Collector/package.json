@@ -1,7 +1,7 @@
 {
 	"name": "@elyspio/llm-usage-collector",
-	"version": "0.5.0",
-	"description": "Uploads the hourly Claude Code and Codex token usage of a workstation to LLM Usage Monitor.",
+	"version": "0.6.0",
+	"description": "Uploads the hourly Claude Code, Codex and Copilot token usage of a workstation to LLM Usage Monitor.",
 	"license": "MIT",
 	"author": "jona.guich69@gmail.com",
 	"repository": {

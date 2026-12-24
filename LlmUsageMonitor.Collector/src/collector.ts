@@ -4,7 +4,20 @@ import path from "node:path";
 import { setImmediate } from "node:timers/promises";
 import { readJson, readOrCreateMachineId, writeJsonAtomic } from "./files";
 import { acquireLock } from "./lock";
-import { type CodexFileState, emptyCodexFileState, emptyState, parseBucketKey, prune, readClaudeLine, readCodexLine, readCopilotLine, splitLines, type UsageState } from "./parser";
+import {
+	billedCost,
+	type CodexFileState,
+	emptyCodexFileState,
+	emptyState,
+	parseBucketKey,
+	prune,
+	readClaudeLine,
+	readCodexLine,
+	readCopilotLine,
+	splitLines,
+	takeForgottenCopilotHours,
+	type UsageState,
+} from "./parser";
 import { defaultDataDir, defaultLogSources } from "./paths";
 import type { CollectorLogger, CollectorSettings, CollectorStatus, LogSource, PersistedStatus, SyncResult } from "./types";
 import { secureFetch } from "./secure-fetch";
@@ -17,7 +30,15 @@ const RETENTION_DAYS = 60;
 /** The current hour waits a few minutes, so a workstation clock slightly ahead never sends an hour the monitor sees as future. */
 const CLOCK_MARGIN_MS = 5 * 60_000;
 
-type FileState = { offset: number; codex?: CodexFileState };
+type FileState = {
+	offset: number;
+	codex?: CodexFileState;
+	/**
+	 * Copilot files: how far their billing was read. A collector before 0.6 sharing this state moves <offset> only, and
+	 * its lines are read again here; the response ids keep the counts right.
+	 */
+	billedOffset?: number;
+};
 
 type PersistedState = {
 	version: 1;
@@ -44,7 +65,7 @@ export type LlmUsageCollectorOptions = {
 };
 
 /**
- * Follows the Claude Code and Codex session logs of this workstation and uploads their hourly token usage to LLM Usage
+ * Follows the Claude Code, Codex and Copilot session logs of this workstation and uploads their hourly token usage to LLM Usage
  * Monitor. The state lives in the data folder, shared by every collector of the workstation and protected by a lock:
  * each run reads it again, so Elytools and the CLI can take turns.
  */
@@ -134,6 +155,8 @@ export class LlmUsageCollector {
 
 	private async scan(state: PersistedState) {
 		const seen = new Set<string>();
+		const forgotten = state.usage.credits ? {} : takeForgottenCopilotHours(state.usage);
+		state.usage.credits ??= {};
 		for (const source of this.options.sources ?? defaultLogSources()) {
 			for (const file of await this.listLogs(source.root)) {
 				seen.add(file);
@@ -145,12 +168,17 @@ export class LlmUsageCollector {
 					else readCopilotLine(state.usage, file, line);
 				};
 				try {
-					fileState.offset = await this.readFrom(file, fileState.offset, read);
+					const billed = source.kind === "copilot";
+					fileState.offset = await this.readFrom(file, billed ? (fileState.billedOffset ?? 0) : fileState.offset, read);
+					if (billed) fileState.billedOffset = fileState.offset;
 				} catch (error) {
 					this.logger.warn("Cannot read session log", { file, error: (error as Error).message });
 				}
 			}
 		}
+
+		// The logs of these hours are gone: their counts are the only ones left.
+		for (const [key, bucket] of Object.entries(forgotten)) state.usage.buckets[key] ??= bucket;
 
 		// Files removed by the CLI cleanup are forgotten: their hours stay in the buckets until the retention.
 		for (const file of Object.keys(state.files)) {
@@ -209,7 +237,11 @@ export class LlmUsageCollector {
 				body: JSON.stringify({
 					machineId,
 					machineName: machineName.trim() || os.hostname(),
-					buckets: batch.map((key) => ({ ...parseBucketKey(key), tokens: state.usage.buckets[key] ?? { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 } })),
+					buckets: batch.map((key) => ({
+						...parseBucketKey(key),
+						tokens: state.usage.buckets[key] ?? { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
+						cost: billedCost(state.usage, key),
+					})),
 				}),
 			});
 

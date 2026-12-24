@@ -4,6 +4,14 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type BilledCost = {
+    input: number;
+    cacheRead: number;
+    cacheWrite: number;
+    output: number;
+    cacheSavings: number;
+};
+
 export type ConsumeResetCreditRequest = {
     creditId: string;
     idempotencyKey: string;
@@ -199,6 +207,7 @@ export type TokenUsageBucketUpload = {
     model: string;
     hour: string;
     tokens: TokenCounts;
+    cost?: null | BilledCost;
 };
 
 export type TokenUsageReport = {
