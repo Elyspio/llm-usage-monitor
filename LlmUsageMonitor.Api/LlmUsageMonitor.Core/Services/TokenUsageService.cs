@@ -20,7 +20,7 @@ public sealed class TokenUsageService(
 		var now = time.GetUtcNow();
 		if (Validate(upload, now) is { } invalid) return invalid;
 
-		var models = upload.Buckets.SelectMany(bucket => TokenPricing.Candidates(bucket.Model)).ToHashSet(StringComparer.Ordinal);
+		var models = upload.Buckets.Where(bucket => bucket.Cost is null).SelectMany(bucket => TokenPricing.Candidates(bucket.Model)).ToHashSet(StringComparer.Ordinal);
 		var known = (await prices.Find(models, cancellationToken)).ToDictionary(price => price.Model, StringComparer.Ordinal);
 
 		var buckets = upload.Buckets.Select(bucket => new TokenUsageBucket(
@@ -29,7 +29,9 @@ public sealed class TokenUsageService(
 				bucket.Model,
 				bucket.Hour.ToUniversalTime(),
 				bucket.Tokens,
-				TokenPricing.Resolve(bucket.Model, known) is { } price ? TokenPricing.Cost(bucket.Tokens, price) : null))
+				bucket.Cost is { } billed ? TokenPricing.Billed(billed)
+				: TokenPricing.Resolve(bucket.Model, known) is { } price ? TokenPricing.Cost(bucket.Tokens, price)
+				: null))
 			.ToList();
 
 		if (buckets.Count > 0)
@@ -48,15 +50,16 @@ public sealed class TokenUsageService(
 		var to = time.GetUtcNow();
 		var (from, step) = Period(range, to, zone);
 
-		var buckets = await usage.Get(from, to, string.IsNullOrEmpty(machineId) ? null : machineId, cancellationToken);
+		// A collector empties the hours it counted by mistake (a local model of the Copilot CLI): nothing to show.
+		var buckets = (await usage.Get(from, to, string.IsNullOrEmpty(machineId) ? null : machineId, cancellationToken)).Where(bucket => Total(bucket.Tokens) > 0).ToList();
 		if (range == TokenUsageRange.All)
 		{
 			// The whole history starts on the day of its first hour, or today when nothing is stored.
 			from = buckets.Count > 0 ? StepStart(buckets.Min(bucket => bucket.Hour), step, zone) : LocalMidnight(TimeZoneInfo.ConvertTime(to, zone).Date, zone);
 		}
 
-		// The current prices split the stored costs by token type.
-		var models = buckets.Where(bucket => bucket.Cost is { }).SelectMany(bucket => TokenPricing.Candidates(bucket.Model)).ToHashSet(StringComparer.Ordinal);
+		// The current prices split by token type the stored costs that were not billed by the provider.
+		var models = buckets.Where(bucket => bucket.Cost is { ByType: null }).SelectMany(bucket => TokenPricing.Candidates(bucket.Model)).ToHashSet(StringComparer.Ordinal);
 		var known = (await prices.Find(models, cancellationToken)).ToDictionary(price => price.Model, StringComparer.Ordinal);
 
 		var rows = buckets
@@ -72,7 +75,7 @@ public sealed class TokenUsageService(
 					priced.Count > 0 ? priced.Sum(bucket => bucket.Cost!.Usd) : null,
 					priced.Count > 0 ? priced.Sum(bucket => bucket.Cost!.CacheSavingsUsd) : null,
 					priced.Count > 0
-						? priced.Aggregate(TokenCostByType.Zero, (total, bucket) => total.Add(TokenPricing.Split(bucket.Tokens, bucket.Cost!.Usd, TokenPricing.Resolve(bucket.Model, known))))
+						? priced.Aggregate(TokenCostByType.Zero, (total, bucket) => total.Add(bucket.Cost!.ByType ?? TokenPricing.Split(bucket.Tokens, bucket.Cost.Usd, TokenPricing.Resolve(bucket.Model, known))))
 						: null,
 					group.Where(bucket => bucket.Cost is null).Sum(bucket => Total(bucket.Tokens)));
 			})
@@ -187,6 +190,11 @@ public sealed class TokenUsageService(
 			if (bucket.Tokens is null || bucket.Tokens.Input < 0 || bucket.Tokens.CacheRead < 0 || bucket.Tokens.CacheWrite < 0 || bucket.Tokens.Output < 0)
 			{
 				errors[$"{field}.tokens"] = ["Zero or positive counters expected."];
+			}
+
+			if (bucket.Cost is { } cost && !new[] { cost.Input, cost.CacheRead, cost.CacheWrite, cost.Output, cost.CacheSavings }.All(amount => double.IsFinite(amount) && amount >= 0))
+			{
+				errors[$"{field}.cost"] = ["Zero or positive amounts expected."];
 			}
 
 			if (!seen.Add((bucket.Provider, bucket.Model, bucket.Hour.ToUniversalTime())))

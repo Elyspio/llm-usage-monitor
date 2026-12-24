@@ -4,7 +4,7 @@ using LlmUsageMonitor.Abstractions.Data;
 namespace LlmUsageMonitor.Core.Rules;
 
 /// <summary>
-///     The API-equivalent cost of the tokens of a model, from the LiteLLM price table.
+///     The cost of the tokens of a model: what the provider billed, or the API equivalent from the LiteLLM price table.
 /// </summary>
 public static partial class TokenPricing
 {
@@ -44,6 +44,17 @@ public static partial class TokenPricing
 		var savings = tokens.CacheRead * (price.InputPerToken - cacheRead);
 
 		return new(usd, savings);
+	}
+
+	/// <summary>
+	///     The cost billed by the provider, kept as is: no price table knows its discounts, nor its newest models.
+	/// </summary>
+	public static TokenCost Billed(BilledCost billed)
+	{
+		return new(
+			billed.Input + billed.CacheRead + billed.CacheWrite + billed.Output,
+			billed.CacheSavings,
+			new(billed.Input, billed.CacheRead, billed.CacheWrite, billed.Output));
 	}
 
 	/// <summary>

@@ -52,6 +52,18 @@ public sealed class TokenUsageRepositoryTests(MongoFixture mongo) : IClassFixtur
 	}
 
 	[Fact]
+	public async Task A_billed_cost_keeps_its_split_by_token_type()
+	{
+		await using var services = await mongo.CreateServices();
+		var usage = services.GetRequiredService<ITokenUsageRepository>();
+		var bucket = new TokenUsageBucket("pc-1", Provider.Copilot, "gemini-4-neon", Hour, new(1, 2, 3, 4), new(2, 2.85, new(0.3, 0.15, 0.05, 1.5)));
+
+		await usage.Upsert([bucket], Token);
+
+		(await usage.Get(Hour, Hour.AddHours(1), null, Token)).ShouldHaveSingleItem().ShouldBe(bucket);
+	}
+
+	[Fact]
 	public async Task Machines_and_prices_are_upserted_by_id()
 	{
 		await using var services = await mongo.CreateServices();

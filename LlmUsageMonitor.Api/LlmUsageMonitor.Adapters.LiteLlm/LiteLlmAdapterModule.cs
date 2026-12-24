@@ -24,7 +24,8 @@ public sealed class LiteLlmAdapterModule : IModule
 }
 
 /// <summary>
-///     Downloads the LiteLLM table and keeps the Anthropic and OpenAI chat models, the only ones the CLIs use.
+///     Downloads the LiteLLM table and keeps the Anthropic and OpenAI chat models, the only ones Claude Code and Codex use.
+///     The Copilot CLI serves models of any vendor: its collector uploads what GitHub billed instead.
 /// </summary>
 internal sealed class LiteLlmPriceSource(HttpClient http) : IModelPriceSource
 {
